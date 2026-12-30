@@ -1,0 +1,38 @@
+#include <winres.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "eD! / TEAM EDiSO"
+            VALUE "FileDescription", "@PLUGIN_NAME@ ASI Plugin"
+            VALUE "FileVersion", "@PLUGIN_VERSION@"
+            VALUE "InternalName", "@PLUGIN_NAME@.asi"
+            VALUE "OriginalFilename", "@PLUGIN_NAME@.asi"
+            VALUE "ProductName", "@PLUGIN_NAME@"
+            VALUE "ProductVersion", "@PLUGIN_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+101 RCDATA "@PROJECT_SOURCE_DIR@/LICENSE"
+102 RCDATA "@PROJECT_SOURCE_DIR@/licenses/Ultimate-ASI-Loader.txt"
+103 RCDATA "@PROJECT_SOURCE_DIR@/licenses/mINI.txt"
+104 RCDATA "@PROJECT_SOURCE_DIR@/licenses/spdlog.txt"
+105 RCDATA "@PROJECT_SOURCE_DIR@/licenses/PatchFix-MIT.txt"
+106 RCDATA "@PROJECT_SOURCE_DIR@/licenses/SafetyHook.txt"
+107 RCDATA "@PROJECT_SOURCE_DIR@/licenses/Zydis.txt"
+108 RCDATA "@PROJECT_SOURCE_DIR@/licenses/Zycore.txt"

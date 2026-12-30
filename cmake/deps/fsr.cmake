@@ -1,0 +1,31 @@
+# FidelityFX SDK v1.1.4. Only the API headers are needed at build time.
+set(FSR_COMMIT "c6efa6bf7f2027b3ec94f28578bb5965eabb9e55")
+set(FSR_URL "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/${FSR_COMMIT}/ffx-api/include/ffx_api")
+set(FSR_DIR "${CMAKE_BINARY_DIR}/_deps/fsr-${FSR_COMMIT}")
+
+function(fsr_header name sha256)
+    set(dest "${FSR_DIR}/${name}")
+    if(EXISTS "${dest}")
+        file(SHA256 "${dest}" have)
+        if(have STREQUAL sha256)
+            return()
+        endif()
+    endif()
+    message(STATUS "FidelityFX SDK: downloading ${name}")
+    execute_process(COMMAND curl.exe -fsSL --retry 3 --create-dirs
+        "${FSR_URL}/${name}" -o "${dest}" COMMAND_ERROR_IS_FATAL ANY)
+    file(SHA256 "${dest}" actual)
+    if(NOT actual STREQUAL sha256)
+        message(FATAL_ERROR "FidelityFX SDK hash mismatch: ${name}")
+    endif()
+endfunction()
+
+fsr_header(ffx_upscale.h 1155bcdcea9c10e6a95507bc9422ca062a853ac84250f0b09a637a66836b3ac1)
+fsr_header(ffx_framegeneration.h 344936dccf49267d4421d1d74dc6db617d0a83c5a9f5991841325e812a38f127)
+fsr_header(ffx_api.h 408b4203545e8299ed188fbb1d9ddfe0932b73ea6e8b14fe10edcf1f45771561)
+fsr_header(ffx_api_loader.h 7be51b7bf1e640b84c0c7f22a9db50a6816debce3755b51224e56c89501659c3)
+fsr_header(ffx_api_types.h dee2782813d22047c068e0fb27d1347324f8ce79d280a4672848b3b294cb12fe)
+fsr_header(dx12/ffx_api_dx12.h 215804fba316acb81d2c463b6bbce36c53cc63465c15b8c9858554c8111fae24)
+
+add_library(FSR::Headers INTERFACE IMPORTED)
+target_include_directories(FSR::Headers SYSTEM INTERFACE "${FSR_DIR}")
