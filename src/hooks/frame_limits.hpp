@@ -4,5 +4,5 @@
 #include <spdlog/logger.h>
 
 namespace frame_limits {
-    void install(HMODULE engine, DWORD stamp, spdlog::logger &log);
+    void install(HMODULE engine, spdlog::logger &log);
 } // namespace frame_limits

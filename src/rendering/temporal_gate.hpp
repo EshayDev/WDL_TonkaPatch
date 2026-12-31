@@ -4,5 +4,5 @@
 #include <spdlog/logger.h>
 
 namespace temporal_gate {
-    bool install(HMODULE renderer, DWORD stamp, spdlog::logger &log, bool replaceNgx = true);
+    bool install(HMODULE renderer, spdlog::logger &log, bool replaceNgx = true);
 }

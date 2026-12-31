@@ -1,9 +1,10 @@
 #include "rendering/dlss.hpp"
 
-#include <cstring>
-
+#include <memory>
 #include <nvsdk_ngx_params.h>
 #include <safetyhook.hpp>
+
+#include "game/addresses.hpp"
 
 namespace {
     using config::Quality;
@@ -87,30 +88,16 @@ namespace {
     }
 } // namespace
 
-bool dlss::install(HMODULE                 renderer,
-                   DWORD                   stamp,
-                   const config::Settings &settings,
-                   spdlog::logger         &log) {
-    auto *size = reinterpret_cast<BYTE *>(renderer) + (stamp == 0x613a3c4f ? 0x75dd3f4 : 0x75dfc84);
-    auto *query = size - 0x18d;
-    constexpr BYTE queryBytes[] {0x45, 0x89, 0xce, 0x49, 0x89, 0xd4, 0x48, 0x89, 0xce};
-    constexpr BYTE sizeBytes[] {0x8b, 0x5c, 0x24, 0x3c, 0x8b, 0x44, 0x24, 0x30, 0x44,
-                                0x8b, 0x44, 0x24, 0x34, 0x8b, 0x4c, 0x24, 0x28, 0x44,
-                                0x8b, 0x7c, 0x24, 0x2c, 0x8b, 0x7c, 0x24, 0x38};
-    if (std::memcmp(query, queryBytes, sizeof queryBytes) ||
-        std::memcmp(size, sizeBytes, sizeof sizeBytes)) {
+bool dlss::install(HMODULE renderer, const config::Settings &settings, spdlog::logger &log) {
+    auto *query = game::find(renderer, game::dlss_query);
+    auto *size  = game::find(renderer, game::dlss_size);
+    if (!query || !size || size != query + 0x18d) {
         log.warn("Unrecognized upscaling query. Keeping the game's settings.");
         return false;
     }
     auto *entry = GetProcAddress(renderer, "NVSDK_NGX_D3D12_CreateFeature");
-    if (!entry)
-        return false;
-    auto *site = reinterpret_cast<BYTE *>(entry) + 0x41;
-    constexpr BYTE
-         expected[] {0x4c, 0x8b, 0xcf, 0x4c, 0x8b, 0xc6, 0x8b, 0xd5, 0x49, 0x8b, 0xce, 0xff, 0xd3};
-    BYTE actual[sizeof expected];
-    if (!ReadProcessMemory(GetCurrentProcess(), site, actual, sizeof actual, nullptr) ||
-        std::memcmp(actual, expected, sizeof expected)) {
+    auto *site  = game::find(renderer, game::dlss_preset);
+    if (!entry || !site || site != reinterpret_cast<BYTE *>(entry) + 0x41) {
         log.warn("Unknown NGX CreateFeature dispatch. Keeping game presets.");
         return false;
     }

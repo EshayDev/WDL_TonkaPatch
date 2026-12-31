@@ -8,5 +8,5 @@ namespace spdlog {
 
 namespace latency {
     // Install once for the supported DX12 renderer. Both options are independent.
-    bool install(HMODULE renderer, bool lowLatency, bool vrr, spdlog::logger &log, DWORD stamp);
+    bool install(HMODULE renderer, bool lowLatency, bool vrr, spdlog::logger &log);
 } // namespace latency

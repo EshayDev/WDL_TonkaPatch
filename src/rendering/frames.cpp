@@ -8,6 +8,7 @@
 #include <safetyhook.hpp>
 #include <wrl/client.h>
 
+#include "game/addresses.hpp"
 #include "rendering/dlss_fg.hpp"
 #include "rendering/fsr_fg.hpp"
 #include "rendering/hudless.hpp"
@@ -114,7 +115,7 @@ namespace {
         s.queue = queue;
         if (!s.generate || !desc->Windowed)
             return;
-        // At 777872B R8 = rsp+80. The displaced LEA would set R9 to rsp+78.
+        // R8 = rsp+80. The displaced LEA would set R9 to rsp+78.
         // Skip the original COM call only when the replacement succeeds.
         auto          **slot = reinterpret_cast<IDXGISwapChain **>(ctx.r8 - sizeof(void *));
         IDXGISwapChain *replacement {};
@@ -149,18 +150,12 @@ namespace {
     }
 } // namespace
 
-void frames::install(
-    HMODULE renderer, DWORD stamp, spdlog::logger &log, config::Upscaler method, bool srCamera) {
-    const bool     generate = method != Method::Off;
-    auto          *base = reinterpret_cast<BYTE *>(renderer) + (stamp == 0x613a3c4f ? 0 : 0x2890);
-    constexpr BYTE camera[] {0xe8, 0x9e, 0xc4, 0xf6, 0xff, 0x48, 0x8b, 0x86, 0xc8, 0, 0, 0};
-    constexpr BYTE swap[] {0x48, 0x8b, 0x4b, 0x10, 0x48, 0x8b, 0x93, 0xc8, 0,    0,
-                           0,    0x48, 0x8b, 1,    0x4c, 0x8d, 0x84, 0x24, 0x80, 0,
-                           0,    0,    0x4c, 0x8d, 0x4c, 0x24, 0x78, 0xff, 0x50, 0x50};
-    constexpr BYTE resizeBytes[] {0x44, 0x89, 0x54, 0x24, 0x20, 0xff, 0x57, 0x68, 0x89, 0xc7};
-    if (state || std::memcmp(base + 0x73c8e7d, camera, sizeof camera) ||
-        std::memcmp(base + 0x7778715, swap, sizeof swap) ||
-        std::memcmp(base + 0x77794c9, resizeBytes, sizeof resizeBytes)) {
+void frames::install(HMODULE engine, spdlog::logger &log, config::Upscaler method, bool srCamera) {
+    const bool generate   = method != Method::Off;
+    auto      *camera     = game::find(engine, game::frame_camera);
+    auto      *swap       = game::find(engine, game::frame_swap);
+    auto      *resizeSite = game::find(engine, game::frame_resize);
+    if (state || !camera || !swap || !resizeSite) {
         log.warn("Unknown FG sites. Keeping native presentation.");
         return;
     }
@@ -168,14 +163,15 @@ void frames::install(
     state->srCamera = srCamera;
     state->vendor   = method == Method::DLSS ? &dlss : method == Method::XeSS ? &intel : nullptr;
     state->log      = log.clone("frames");
-    state->resume   = reinterpret_cast<uintptr_t>(base + 0x7778733);
-    state->camera   = safetyhook::create_mid(base + 0x73c8e82, viewport);
+    // Resume after the five-byte LEA and three-byte CreateSwapChain call.
+    state->resume = reinterpret_cast<uintptr_t>(swap + 8);
+    state->camera = safetyhook::create_mid(camera, viewport);
     if (generate)
-        state->resize = safetyhook::create_mid(base + 0x77794c9, resize);
+        state->resize = safetyhook::create_mid(resizeSite, resize);
     state->generate = generate && state->camera && state->resize;
-    state->swap     = safetyhook::create_mid(base + 0x777872b, swapchain);
+    state->swap     = safetyhook::create_mid(swap, swapchain);
     if (state->generate && state->swap)
-        hudless::install(base, *state->log);
+        hudless::install(engine, *state->log);
     if (!state->camera || !state->swap || (generate && !state->resize))
         log.warn("Incomplete FG hooks. Keeping native presentation.");
 }

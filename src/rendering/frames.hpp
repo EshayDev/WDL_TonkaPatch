@@ -10,8 +10,7 @@ namespace upscale {
 }
 
 namespace frames {
-    void install(HMODULE          renderer,
-                 DWORD            stamp,
+    void install(HMODULE          engine,
                  spdlog::logger  &log,
                  config::Upscaler method,
                  bool             srCamera = false);

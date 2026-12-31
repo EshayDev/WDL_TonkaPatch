@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.2)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
-project(WDL_TonkaPatch VERSION 0.1.0 LANGUAGES CXX RC)
+project(WDL_TonkaPatch VERSION 0.1.1 LANGUAGES CXX RC)
 set(PLUGIN_VERSION "${PROJECT_VERSION}")
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -31,7 +31,7 @@ configure_file(src/resources/plugin_info.hpp.in "${GENERATED_DIR}/plugin_info.hp
 configure_file(src/resources/version.rc.in "${GENERATED_DIR}/${PLUGIN_NAME}.rc" @ONLY)
 
 add_library(${PROJECT_NAME} SHARED src/dllmain.cpp src/init.cpp src/config/settings.cpp
-    src/startup.cpp src/rendering/frames.cpp
+    src/startup.cpp src/game/addresses.cpp src/rendering/frames.cpp
     src/hooks/intro.cpp src/hooks/startup_cursor.cpp src/hooks/online_wait.cpp
     src/hooks/cutscene_bars.cpp src/hooks/frame_limits.cpp
     src/rendering/dlss.cpp src/rendering/upscale.cpp src/rendering/latency.cpp

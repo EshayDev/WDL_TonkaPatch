@@ -1,7 +1,5 @@
 #include "startup.hpp"
 
-#include <cstring>
-
 #include <Windows.h>
 
 #include <spdlog/logger.h>
@@ -22,24 +20,6 @@
 #include "rendering/upscale.hpp"
 
 namespace {
-    bool known_renderer(DWORD timestamp, DWORD size) {
-        constexpr struct {
-            DWORD timestamp, size;
-        } builds[] = {
-            {0x613a3c4f, 0x24e38000}, // 2021 DX12
-            {0x653939c5, 0x22a0b000},
-            {0x65393dac, 0x241f7000}, // Steam
-            {0x6539372c, 0x234f6000},
-            {0x65393a4f, 0x21195000}, // Ubisoft
-            {0x65393a07, 0x25579000},
-            {0x65393bc8, 0x2457c000}, // Ubisoft+
-        };
-        for (const auto &build : builds)
-            if (build.timestamp == timestamp && build.size == size)
-                return true;
-        return false;
-    }
-
     bool ours(HWND window) {
         DWORD pid = 0;
         return window && GetWindowThreadProcessId(window, &pid) && pid == GetCurrentProcessId();
@@ -65,24 +45,29 @@ void startup::run(const std::filesystem::path &path, const config::Settings &set
         !settings.removeCutsceneBars && !settings.unlockFrameRate && !settings.graphics())
         return;
 
-    constexpr const char *modules[] = {"DuniaDemo_clang_64_dx11.dll",
-                                       "DuniaDemo_clang_64_dx12.dll",
-                                       "DuniaDemo_clang_64_dx11_plus.dll",
-                                       "DuniaDemo_clang_64_dx12_plus.dll"};
+    // The older launchers use shorter module names. The unsuffixed DLL is DX11.
+    constexpr struct {
+        const char *name;
+        bool        dx12;
+    } modules[] = {{"DuniaDemo_clang_64_dx11.dll", false},
+                   {"DuniaDemo_clang_64_dx12.dll", true},
+                   {"DuniaDemo_clang_64_dx11_plus.dll", false},
+                   {"DuniaDemo_clang_64_dx12_plus.dll", true},
+                   {"DuniaDemo_64.dll", false},
+                   {"DuniaDemo_64_dx12.dll", true}};
     bool    installed = false, cursor = false, introPending = false, waitPending = false;
     HMODULE renderer = nullptr;
     for (;;) {
         const auto ms      = GetTickCount64() - start;
         const bool visible = ours(FindWindowW(L"NomadSplash", nullptr));
         if (!installed) {
-            for (const auto *module : modules) {
+            for (const auto &[module, dx12] : modules) {
                 if (!GetModuleHandleExA(0, module, &renderer))
                     continue;
                 const auto *base = reinterpret_cast<const BYTE *>(renderer);
                 const auto *dos  = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
                 const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
-                const auto  stamp = nt->FileHeader.TimeDateStamp;
-                const auto  size  = nt->OptionalHeader.SizeOfImage;
+                const auto  size = nt->OptionalHeader.SizeOfImage;
                 // Ignore the small DX11 stub, which can coexist with DX12.
                 if (size < 0x1000000) {
                     FreeLibrary(renderer);
@@ -90,10 +75,7 @@ void startup::run(const std::filesystem::path &path, const config::Settings &set
                     continue;
                 }
                 installed = true;
-                if (!known_renderer(stamp, size)) {
-                    log.warn("Unknown renderer. Keeping native behaviour.");
-                    break;
-                }
+                log.info("Renderer: {}", module);
                 HMODULE self;
                 if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN |
                                             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
@@ -104,8 +86,8 @@ void startup::run(const std::filesystem::path &path, const config::Settings &set
                 }
                 // Startup options are consumed while Streamline is still verifying plugins.
                 if (settings.skipIntro)
-                    introPending = intro::install(renderer, stamp, log);
-                if (std::strstr(module, "dx12")) {
+                    introPending = intro::install(renderer, log);
+                if (dx12) {
                     if (generation == Upscaler::DLSS &&
                         !streamline::initialize(path.parent_path(), log))
                         generation = Upscaler::Off;
@@ -116,39 +98,35 @@ void startup::run(const std::filesystem::path &path, const config::Settings &set
                         graphics.quality  = config::Quality::Native;
                     }
                     const bool scaling  = graphics.upscaler != Upscaler::Off &&
-                                          dlss::install(renderer, stamp, graphics, log);
+                                          dlss::install(renderer, graphics, log);
                     const auto method   = graphics.upscaler;
                     const bool attached = scaling &&
                                           upscale::install(renderer, method, graphics.quality, log);
                     const bool replacement = method != Upscaler::DLSS;
                     if (attached) {
-                        if (replacement && !temporal_params::install(renderer, stamp)) {
+                        if (replacement && !temporal_params::install(renderer)) {
                             log.warn(
                                 "Local temporal parameters unavailable. Keeping the native adapter check.");
-                        } else if (temporal_gate::install(renderer, stamp, log, replacement)) {
+                        } else if (temporal_gate::install(renderer, log, replacement)) {
                             log.info("Temporal AA selected by ASI. NVIDIA runtime required: {}",
                                      !replacement);
                         }
                     }
                     if (!attached)
                         generation = Upscaler::Off;
-                    const bool pacing   = scaling &&
-                                          latency::install(renderer, true, true, log, stamp);
+                    const bool pacing   = scaling && latency::install(renderer, true, true, log);
                     const bool srCamera = attached && replacement;
                     if (pacing && (srCamera || generation != Upscaler::Off))
-                        frames::install(renderer, stamp, log, generation, srCamera);
+                        frames::install(renderer, log, generation, srCamera);
                 }
                 if (settings.removeCutsceneBars)
-                    cutscene_bars::install(renderer, stamp, log);
+                    cutscene_bars::install(renderer, log);
                 if (settings.unlockFrameRate)
-                    frame_limits::install(renderer, stamp, log);
+                    frame_limits::install(renderer, log);
                 if (settings.freeStartupCursor)
                     cursor = startup_cursor::install(renderer, log);
-                if (stamp == 0x613a3c4f && size == 0x24e38000) {
-                    if (settings.skipOnlineWait)
-                        waitPending = online_wait::install(renderer, log);
-                } else if (settings.skipOnlineWait)
-                    log.warn("Skip Online Wait not supported on this renderer");
+                if (settings.skipOnlineWait)
+                    waitPending = online_wait::install(renderer, log);
                 break;
             }
         }

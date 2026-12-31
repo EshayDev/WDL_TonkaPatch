@@ -1,7 +1,6 @@
 #include "rendering/xefg.hpp"
 
 #include <cmath>
-#include <cstring>
 
 #include <algorithm>
 #include <bit>
@@ -11,6 +10,8 @@
 #include <wrl/client.h>
 #include <xell/xell_d3d12.h>
 #include <xess_fg/xefg_swapchain_d3d12.h>
+
+#include "game/addresses.hpp"
 
 namespace {
     // XeFG 1.3.1.78 creates its two 2560-byte root-constant buffers in UAV
@@ -35,11 +36,8 @@ namespace {
             nt->OptionalHeader.SizeOfImage != 0x15ed000)
             return;
         // R9 = resource descriptor, EDX = initial state before the stack store.
-        constexpr BYTE expected[] {0x89, 0x54, 0x24, 0x20, 0x4d, 0x8b, 0xc6, 0x48,
-                                   0x8b, 0xd6, 0x48, 0x8b, 0xcf, 0x48, 0x8b, 0xc3,
-                                   0xff, 0x15, 0xa5, 0x29, 0x40, 0x01};
-        auto          *site = base + 0x1e0665;
-        if (std::memcmp(site, expected, sizeof expected))
+        auto *site = game::find(fg, game::xefg_constant_state);
+        if (!site)
             return;
         // The runtime stays loaded for the lifetime of the process.
         static auto *hook = new SafetyHookMid(safetyhook::create_mid(site, initial_state));

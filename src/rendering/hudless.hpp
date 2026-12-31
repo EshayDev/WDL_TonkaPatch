@@ -6,7 +6,7 @@
 #include <spdlog/logger.h>
 
 namespace hudless {
-    void install(BYTE *base, spdlog::logger &log);
+    void install(HMODULE engine, spdlog::logger &log);
     void reset();
     // Consume once before real Present. The texture stays in compute-read
     // state until this swapchain slot is reused. Null means ordinary FG.

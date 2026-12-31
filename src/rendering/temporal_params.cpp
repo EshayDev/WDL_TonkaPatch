@@ -7,6 +7,8 @@
 #include <safetyhook.hpp>
 #include <string_view>
 
+#include "game/addresses.hpp"
+
 namespace {
     using Result           = NVSDK_NGX_Result;
     using Params           = NVSDK_NGX_Parameter;
@@ -117,18 +119,16 @@ NVSDK_NGX_Handle *temporal_params::handle() {
     return reinterpret_cast<NVSDK_NGX_Handle *>(&token);
 }
 
-bool temporal_params::install(HMODULE engine, DWORD stamp) {
-    auto *init = reinterpret_cast<BYTE *>(engine) + (stamp == 0x613a3c4f ? 0x75d6180 : 0x75d8a10);
-    constexpr BYTE
-               expected[] {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0x48, 0x8b, 0x05};
+bool temporal_params::install(HMODULE engine) {
+    auto *init = game::find(engine, game::temporal_init);
+    // The signature includes both padded tail-call wrappers preceding Init.
     const auto jumpsTo = [&](BYTE *site, const char *name) {
         int displacement {};
         std::memcpy(&displacement, site + 1, 4);
         return site[0] == 0xe9 &&
                reinterpret_cast<FARPROC>(site + 5 + displacement) == GetProcAddress(engine, name);
     };
-    if (std::memcmp(init, expected, sizeof expected) ||
-        !jumpsTo(init - 32, "NVSDK_NGX_D3D12_Shutdown") ||
+    if (!init || !jumpsTo(init - 32, "NVSDK_NGX_D3D12_Shutdown") ||
         !jumpsTo(init - 13, "NVSDK_NGX_D3D12_GetParameters"))
         return false;
     struct Hooks {

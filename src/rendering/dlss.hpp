@@ -6,8 +6,5 @@
 #include "config/settings.hpp"
 
 namespace dlss {
-    bool install(HMODULE                 renderer,
-                 DWORD                   stamp,
-                 const config::Settings &settings,
-                 spdlog::logger         &log);
+    bool install(HMODULE renderer, const config::Settings &settings, spdlog::logger &log);
 }

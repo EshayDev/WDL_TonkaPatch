@@ -12,7 +12,10 @@ namespace {
             const auto size = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
             if (size && size < ARRAYSIZE(path)) {
                 const std::filesystem::path exe(path);
-                if (!_wcsicmp(exe.filename().c_str(), L"WatchDogsLegion.exe")) {
+                const auto name = exe.filename();
+                if (!_wcsicmp(name.c_str(), L"WatchDogsLegion.exe") ||
+                    !_wcsicmp(name.c_str(), L"WatchDogs_64.exe") ||
+                    !_wcsicmp(name.c_str(), L"WatchDogs_64_dx12.exe")) {
                     const auto folder   = exe.parent_path();
                     const auto settings = config::read(folder / L"WDL_TonkaPatch.ini");
                     if (settings.logging || settings.freeStartupCursor || settings.skipIntro ||

@@ -4,5 +4,5 @@
 #include <spdlog/logger.h>
 
 namespace cutscene_bars {
-    bool install(HMODULE engine, DWORD stamp, spdlog::logger &log);
+    bool install(HMODULE engine, spdlog::logger &log);
 }

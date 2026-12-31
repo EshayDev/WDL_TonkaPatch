@@ -1,7 +1,6 @@
 #include "rendering/latency.hpp"
 
 #include <cmath>
-#include <cstring>
 
 #include <bit>
 #include <chrono>
@@ -15,6 +14,7 @@
 
 #include <spdlog/logger.h>
 
+#include "game/addresses.hpp"
 #include "rendering/frames.hpp"
 #include "rendering/xell_pacing.hpp"
 
@@ -253,16 +253,11 @@ namespace {
     Pacing *pacing {};
 } // namespace
 
-bool latency::install(
-    HMODULE renderer, bool lowLatency, bool vrr, spdlog::logger &log, DWORD stamp) {
+bool latency::install(HMODULE renderer, bool lowLatency, bool vrr, spdlog::logger &log) {
     if (!renderer || pacing)
         return false;
-    constexpr BYTE expected[] {0x48, 0x8b, 0x0c, 0x07, 0x48, 0x8b, 0x01, 0x44, 0x89, 0xe2, 0x41,
-                               0x89, 0xe8, 0xff, 0x50, 0x40, 0x89, 0xc3, 0x89, 0x44, 0x24, 0x5c};
-    auto *code = reinterpret_cast<BYTE *>(renderer) + (stamp == 0x613a3c4f ? 0x777993e : 0x777c1ce);
-    BYTE  actual[sizeof expected];
-    if (!ReadProcessMemory(GetCurrentProcess(), code, actual, sizeof actual, nullptr) ||
-        std::memcmp(actual, expected, sizeof expected)) {
+    auto *code = game::find(renderer, game::present);
+    if (!code) {
         log.warn("Unknown DX12 Present site. Skipping frame pacing.");
         return false;
     }

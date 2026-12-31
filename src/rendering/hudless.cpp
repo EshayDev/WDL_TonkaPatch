@@ -1,12 +1,12 @@
 #include "rendering/hudless.hpp"
 
-#include <cstring>
-
 #include <array>
 #include <atomic>
 #include <mutex>
 #include <safetyhook.hpp>
 #include <wrl/client.h>
+
+#include "game/addresses.hpp"
 
 namespace {
     using Microsoft::WRL::ComPtr;
@@ -258,85 +258,54 @@ ID3D12Resource *hudless::take(IDXGISwapChain *chain, ID3D12CommandQueue *queue, 
     return capture && capture->ready ? capture->take(chain, queue, prepared) : nullptr;
 }
 
-void hudless::install(BYTE *base, spdlog::logger &log) {
+void hudless::install(HMODULE engine, spdlog::logger &log) {
     if (capture)
         return;
-    constexpr BYTE b[] {0x48,
-                        0x8b,
-                        3,
-                        0x48,
-                        0x89,
-                        0xd9,
-                        0x49,
-                        0x89,
-                        0xf8,
-                        0xff,
-                        0x90,
-                        0xd0,
-                        0,
-                        0,
-                        0,
-                        0x48,
-                        0x8b,
-                        3};
-    constexpr BYTE
-        u[] {0xc7, 0x44, 0x24, 0x20, 3, 0, 0, 0, 0x4c, 0x89, 0xd1, 0xe8, 0x23, 0xb8, 8, 0, 0x90};
-    constexpr BYTE draw[] {0x41, 0xb8, 1, 0, 0, 0, 0x45, 0x89, 0xf1, 0xff, 0x50, 0x60};
-    if (memcmp(base + 0x770a5ef, b, sizeof b) || memcmp(base + 0x732d89d, u, sizeof u) ||
-        memcmp(base + 0x7717bc3, draw, sizeof draw)) {
+    auto            *close   = game::find(engine, game::hud_close);
+    auto            *ui      = game::find(engine, game::hud_ui);
+    auto            *batch   = game::find(engine, game::hud_batch);
+    auto            *submitA = game::find(engine, game::hud_submit_a);
+    auto            *submitB = game::find(engine, game::hud_submit_b);
+    const std::array draws {game::find(engine, game::hud_draw_a),
+                            game::find(engine, game::hud_draw_b),
+                            game::find(engine, game::hud_draw_c),
+                            game::find(engine, game::hud_draw_d)};
+    const std::array binds {game::find(engine, game::hud_bind_a),
+                            game::find(engine, game::hud_bind_b),
+                            game::find(engine, game::hud_bind_c),
+                            game::find(engine, game::hud_bind_d)};
+    bool             complete = close && ui && batch && submitA && submitB;
+    for (unsigned i = 0; i < draws.size(); ++i)
+        complete = complete && draws[i] && binds[i];
+    if (!complete) {
         log.warn("Unknown HUDless sites. Using ordinary frame generation.");
         return;
     }
     capture = new Capture;
-    constexpr BYTE
-        a[] {0x48, 0x8b, 0x49, 0x18, 0x48, 0x8b, 0x01, 0xff, 0x90, 0xd0, 0, 0, 0, 0x83, 0xff, 3};
-    constexpr BYTE
-        qa[] {0x8b, 0x47, 8, 0x48, 0x8b, 0x1a, 0x48, 0x89, 0xd1, 0x89, 0xc2, 0xff, 0x53, 0x50};
-    constexpr BYTE
-        qb[] {0x4c, 0x89, 0xe1, 0x8b, 0x94, 0x24, 0x60, 1, 0, 0, 0x4d, 0x89, 0xe8, 0xff, 0x50, 0x50};
-    if (!memcmp(base + 0x7704935, a, sizeof a))
-        capture->batch = safetyhook::create_mid(base + 0x770493c, [](SafetyHookContext &c) {
-            capture->finish(c, false);
-        });
-    if (!memcmp(base + 0x7705bf0, qa, sizeof qa))
-        capture->submitA = safetyhook::create_mid(base + 0x7705bf6, [](SafetyHookContext &c) {
-            capture->submit(c.rdx, unsigned(c.rax), c.r8);
-        });
-    if (!memcmp(base + 0x7726e8b, qb, sizeof qb))
-        capture->submitB = safetyhook::create_mid(base + 0x7726e8e, [](SafetyHookContext &c) {
-            capture->submit(c.rcx, *reinterpret_cast<const unsigned *>(c.rsp + 0x160), c.r13);
-        });
+    capture->batch =
+        safetyhook::create_mid(batch, [](SafetyHookContext &c) { capture->finish(c, false); });
+    capture->submitA = safetyhook::create_mid(submitA, [](SafetyHookContext &c) {
+        capture->submit(c.rdx, unsigned(c.rax), c.r8);
+    });
+    capture->submitB = safetyhook::create_mid(submitB, [](SafetyHookContext &c) {
+        capture->submit(c.rcx, *reinterpret_cast<const unsigned *>(c.rsp + 0x160), c.r13);
+    });
     capture->close =
-        safetyhook::create_mid(base + 0x770a5f8, [](SafetyHookContext &c) { capture->finish(c); });
-    // Hook argument setup only. Never relocate the three-byte indirect draws.
-    constexpr unsigned sites[] {0x7717bc3, 0x7717f7b, 0x771816b, 0x7718c28};
-    constexpr BYTE signatures[][12] {{0x41, 0xb8, 1, 0, 0, 0, 0x45, 0x89, 0xf1, 0xff, 0x50, 0x60},
-                                     {0x41, 0xb8, 1, 0, 0, 0, 0xff, 0x50, 0x68},
-                                     {0xc7, 0x44, 0x24, 0x28, 0, 0, 0, 0, 0xff, 0x50, 0x68},
-                                     {0x44, 0x89, 0xfa, 0x45, 0x89, 0xf1, 0xff, 0x50, 0x60}};
-    constexpr unsigned lengths[] {12, 9, 11, 9};
-    for (unsigned i = 0; i < 4; ++i) {
-        if (!memcmp(base + sites[i], signatures[i], lengths[i]))
-            capture->draws[i] = safetyhook::create_mid(base + sites[i], [](SafetyHookContext &c) {
-                capture->draw(c);
-            });
-    }
-    constexpr unsigned binds[] {0x7715a37, 0x7715d8e, 0x7715f29, 0x7716628};
-    constexpr BYTE     normal[] {0x48, 0x89, 0xf9, 0x45, 0x31, 0xc9, 0xff, 0x90, 0x70, 1, 0, 0};
-    constexpr BYTE
-        alt[] {0x48, 0x89, 0xf9, 0x89, 0xc2, 0x45, 0x31, 0xc9, 0x41, 0xff, 0x92, 0x70, 1, 0, 0};
+        safetyhook::create_mid(close, [](SafetyHookContext &c) { capture->finish(c); });
     const auto bind = +[](SafetyHookContext &c) {
         capture->bind(c, false);
     };
     const auto bindAlt = +[](SafetyHookContext &c) {
         capture->bind(c, true);
     };
-    for (unsigned i = 0; i < 4; ++i) {
-        auto *p = base + binds[i];
-        if (!memcmp(p, i == 2 ? alt : normal, i == 2 ? sizeof alt : sizeof normal))
-            capture->targets[i] = safetyhook::create_mid(p, i == 2 ? bindAlt : bind);
+    for (unsigned i = 0; i < draws.size(); ++i) {
+        // Hook argument setup only. Never relocate the three-byte indirect draws.
+        capture->draws[i] =
+            safetyhook::create_mid(draws[i], [](SafetyHookContext &c) { capture->draw(c); });
+        // Only the third bind holds the target count in EAX instead of EDX.
+        capture->targets[i] = safetyhook::create_mid(binds[i], i == 2 ? bindAlt : bind);
     }
-    capture->ui    = safetyhook::create_mid(base + 0x732d89d, [](SafetyHookContext &c) {
+    capture->ui    = safetyhook::create_mid(ui, [](SafetyHookContext &c) {
         if (!capture->armed)
             return;
         uintptr_t wrapper {}, image {};
@@ -350,7 +319,7 @@ void hudless::install(BYTE *base, spdlog::logger &log) {
     });
     capture->ready = capture->ui && capture->close && capture->batch && capture->submitA &&
                      capture->submitB;
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < draws.size(); ++i)
         capture->ready = capture->ready && capture->draws[i] && capture->targets[i];
     if (!capture->ready)
         log.warn("Incomplete HUDless hooks. Using ordinary frame generation.");

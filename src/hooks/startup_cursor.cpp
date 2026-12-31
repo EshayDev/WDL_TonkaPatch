@@ -5,6 +5,8 @@
 #include <atomic>
 #include <safetyhook.hpp>
 
+#include "game/addresses.hpp"
+
 namespace {
     // The native policy also changes during focus loss and window moves. Only
     // count a sustained request for a visible cursor from the game itself.
@@ -28,7 +30,7 @@ namespace {
             return;
         }
 
-        // At 1320, EDI combines window/focus blockers and CL is the native
+        // EDI combines window/focus blockers and CL is the native
         // visible-cursor request. Preserve both visible and blocked transitions.
         if (static_cast<unsigned>(ctx.rdi)) {
             if (state)
@@ -51,23 +53,21 @@ namespace {
 } // namespace
 
 bool startup_cursor::install(HMODULE engine, spdlog::logger &log) {
-    auto          *base = reinterpret_cast<const BYTE *>(engine);
-    constexpr BYTE decision[] {0x0f, 0xb6, 0xc1, 0x09, 0xf8, 0x88, 0x46, 0x05, 0x74, 0x66};
+    auto          *site = game::find(engine, game::cursor_policy);
     constexpr BYTE release[] {0xc6, 0x46, 0x06, 0x00, 0x31, 0xc9, 0xff, 0x15};
     constexpr BYTE capture[] {0x66, 0xc7, 0x46, 0x06, 0x01, 0x01};
-    const auto     matches = [base]<size_t N>(size_t offset, const BYTE(&expected)[N]) {
+    const auto     matches = [site]<size_t N>(size_t offset, const BYTE(&expected)[N]) {
         BYTE bytes[N];
-        return ReadProcessMemory(GetCurrentProcess(), base + offset, bytes, N, nullptr) &&
+        return ReadProcessMemory(GetCurrentProcess(), site + offset, bytes, N, nullptr) &&
                std::memcmp(bytes, expected, N) == 0;
     };
-    if (!matches(0x1320, decision) || !matches(0x134c, release) || !matches(0x13b8, capture)) {
+    if (!site || !matches(0x2c, release) || !matches(0x98, capture)) {
         log.warn("Cursor policy does not match. Keeping native capture.");
         return false;
     }
     // Keep trampoline storage valid until process exit, even for a callback
     // already in flight when the worker disables the hook.
-    hook = new SafetyHookMid(
-        safetyhook::create_mid(reinterpret_cast<uintptr_t>(engine) + 0x1320, policy));
+    hook = new SafetyHookMid(safetyhook::create_mid(site, policy));
     if (!*hook) {
         log.warn("Could not install startup cursor hook");
         return false;

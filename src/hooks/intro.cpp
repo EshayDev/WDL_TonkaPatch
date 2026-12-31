@@ -1,9 +1,9 @@
 #include "hooks/intro.hpp"
 
-#include <cstring>
-
 #include <atomic>
 #include <safetyhook.hpp>
+
+#include "game/addresses.hpp"
 
 namespace {
     SafetyHookMid    *introHook {};
@@ -15,28 +15,15 @@ namespace {
         reinterpret_cast<BYTE *>(ctx.rsi)[0xb9] = 0;
         applied                                 = true;
     }
-
-    bool matches_option(const BYTE *site) {
-        // Two adjacent CMP/JE/store sequences consume the intro and rumble
-        // flags. The flags are adjacent bytes even though the RVAs vary.
-        BYTE code[32];
-        if (!ReadProcessMemory(GetCurrentProcess(), site, code, sizeof code, nullptr))
-            return false;
-        const auto check = [&](size_t offset, BYTE field) {
-            const BYTE store[] {0, 0x74, 7, 0xc6, 0x86, field, 0, 0, 0, 0};
-            return code[offset] == 0x80 && code[offset + 1] == 0x3d &&
-                   !std::memcmp(code + offset + 6, store, sizeof store);
-        };
-        DWORD first, second;
-        std::memcpy(&first, code + 2, sizeof first);
-        std::memcpy(&second, code + 18, sizeof second);
-        return check(0, 0xb9) && check(16, 0xba) && first == second + 15;
-    }
 } // namespace
 
-bool intro::install(HMODULE engine, DWORD timestamp, spdlog::logger &log) {
-    auto *site = reinterpret_cast<BYTE *>(engine) + (timestamp == 0x613a3c4f ? 0x4d91 : 0x4d61);
-    if (!matches_option(site)) {
+bool intro::install(HMODULE engine, spdlog::logger &log) {
+    auto *site = game::find(engine, game::intro_options);
+    // The two 16-byte sequences must reference adjacent command-line flags.
+    LONG introFlag, rumbleFlag;
+    if (!site || !ReadProcessMemory(GetCurrentProcess(), site + 2, &introFlag, 4, nullptr) ||
+        !ReadProcessMemory(GetCurrentProcess(), site + 18, &rumbleFlag, 4, nullptr) ||
+        static_cast<LONGLONG>(introFlag) - rumbleFlag != 15) {
         log.warn("Intro option not recognized. Keeping native startup videos.");
         return false;
     }
